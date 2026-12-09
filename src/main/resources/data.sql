@@ -14304,3 +14304,39 @@ FROM (
     WHERE d.delay_secs IS NOT NULL AND d.h % 3 = 0 AND d.delay_secs + 300 + (d.h / 7) % 600 <= d.dur_secs - 60
 ) o
 WHERE NOT EXISTS (SELECT 1 FROM app_sessions);
+
+-- ---------- Google Calendar imports for the BQ 18 (Which kind of failure makes the Google Calendar import fail most often?)
+-- Runs only while calendar_import_attempts is empty, so it does not duplicate rows on every startup.
+-- Each seed student tried the import 0 to 3 times in the last 30 days. Most imports worked; the failures follow
+-- what the app sees: expired Google tokens first, then students who never connected Google and phones without
+-- connection (APP_NETWORK and APP_TIMEOUT are the ones the app reports, so reported_by_app is true for them)
+INSERT INTO calendar_import_attempts (user_id, outcome, reported_by_app, http_status, detail, occurred_at, created_at)
+SELECT a.user_id, a.outcome, left(a.outcome, 4) = 'APP_',
+    CASE a.outcome WHEN 'AUTH_EXPIRED' THEN 401 WHEN 'GOOGLE_ERROR' THEN 503 WHEN 'NOT_CONNECTED' THEN 404 END,
+    CASE a.outcome
+        WHEN 'AUTH_EXPIRED' THEN 'TokenResponseException: 400 Bad Request invalid_grant'
+        WHEN 'GOOGLE_ERROR' THEN 'GoogleJsonResponseException: 503 Service Unavailable'
+        WHEN 'GOOGLE_UNREACHABLE' THEN 'SocketTimeoutException: Read timed out'
+        WHEN 'APP_NETWORK' THEN 'UnknownHostException: Unable to resolve host'
+        WHEN 'APP_TIMEOUT' THEN 'SocketTimeoutException: timeout'
+    END,
+    a.occurred_at, a.occurred_at
+FROM (
+    SELECT u.id AS user_id,
+        LOCALTIMESTAMP - make_interval(mins => ((hashtext('when-' || u.id || '-' || n) & 2147483647) % 43000)::int) AS occurred_at,
+        CASE
+            WHEN h.r < 55 THEN 'SUCCESS'
+            WHEN h.r < 70 THEN 'AUTH_EXPIRED'
+            WHEN h.r < 80 THEN 'NOT_CONNECTED'
+            WHEN h.r < 90 THEN 'APP_NETWORK'
+            WHEN h.r < 95 THEN 'GOOGLE_UNREACHABLE'
+            WHEN h.r < 98 THEN 'APP_TIMEOUT'
+            ELSE 'GOOGLE_ERROR'
+        END AS outcome
+    FROM users u
+    CROSS JOIN generate_series(1, 3) AS n
+    CROSS JOIN LATERAL (SELECT (hashtext('import-' || u.id || '-' || n) & 2147483647) % 100 AS r) h
+    WHERE u.password_hash = '$2a$10$SkID9TwSPunoci1Ru0/Dj.oXIEnTVH7JsXv4Y9W1HslZogKZgVgP.'
+      AND (hashtext('tries-' || u.id) & 2147483647) % 4 >= n
+) a
+WHERE NOT EXISTS (SELECT 1 FROM calendar_import_attempts);

@@ -1,8 +1,12 @@
 package com.backend.gapfinder.model.services;
 
 import com.backend.gapfinder.model.enums.CalendarImportOutcomeEnum;
+import com.backend.gapfinder.model.exceptions.NotFoundException;
 import com.backend.gapfinder.model.models.CalendarImportAttemptModel;
 import com.backend.gapfinder.model.repositories.CalendarImportAttemptRepository;
+import com.backend.gapfinder.model.repositories.projections.CalendarImportOutcomeCountProjection;
+import com.backend.gapfinder.view.dto.CalendarImportFailureStatsDTO;
+import com.backend.gapfinder.view.dto.CalendarImportOutcomeDTO;
 import com.backend.gapfinder.view.dto.requests.CalendarImportFailureRequest;
 
 import lombok.extern.slf4j.Slf4j;
@@ -12,7 +16,11 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Duration;
 import java.time.LocalDateTime;
+import java.util.Arrays;
+import java.util.EnumMap;
+import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 // BQ 18 INDIVIDUAL TYPE 1 (Nicolás Godoy): saves how every Google Calendar import ended and answers the question.
 // Like ChatDeliveryReportService, the question lives with its own data instead of growing AnalyticsService
@@ -108,6 +116,80 @@ public class CalendarImportAttemptService {
         }
         return requested;
     }
+
+    // ==================== BQ 18 INDIVIDUAL TYPE 1 ====================
+    // Nicolás Godoy (Sprint 1 #1): Which kind of failure makes the Google Calendar import fail most often?
+    // (Sprint 1 asked "which calendar provider fails to synchronize most often?"; the app only imports from
+    // Google, so the question compares the kinds of failure of that provider instead of providers)
+
+    // Days used as the default start date, the same as the dashboard
+    private static final int DEFAULT_DAYS_BACK = 30;
+
+    // Imports of the period per outcome, the failure rate and the most common failure.
+    // It is Type 1 because it is about the app itself: the developers use it to decide which part of the
+    // connector to fix first (the token refresh, the offline retry, the Google calls)
+    // since: optional, last 30 days if null. 404 if there are no imports in the period
+    @Transactional(readOnly = true)
+    public CalendarImportFailureStatsDTO getImportFailures(LocalDateTime since) {
+        LocalDateTime start = since != null ? since : LocalDateTime.now().minusDays(DEFAULT_DAYS_BACK);
+        log.info("Inicia proceso de consultar los fallos de importación de Google Calendar desde {}", start);
+
+        // Imports per outcome, with 0 for the outcomes the query did not return
+        Map<CalendarImportOutcomeEnum, Long> counts = new EnumMap<>(CalendarImportOutcomeEnum.class);
+        Arrays.stream(CalendarImportOutcomeEnum.values()).forEach(outcome -> counts.put(outcome, 0L));
+        for (CalendarImportOutcomeCountProjection row : attemptRepository.countByOutcome(start)) {
+            CalendarImportOutcomeEnum outcome = parseOutcome(row.getOutcome());
+            if (outcome != null && row.getAttempts() != null) {
+                counts.put(outcome, row.getAttempts());
+            }
+        }
+
+        long attempts = counts.values().stream().mapToLong(Long::longValue).sum();
+        if (attempts == 0) {
+            throw new NotFoundException("No hay importaciones de Google Calendar desde la fecha indicada");
+        }
+        long failures = attempts - counts.get(CalendarImportOutcomeEnum.SUCCESS);
+
+        // The most common failure; on a tie, the first one in the enum order wins
+        CalendarImportOutcomeEnum top = null;
+        for (CalendarImportOutcomeEnum outcome : CalendarImportOutcomeEnum.values()) {
+            if (outcome.isFailure() && counts.get(outcome) > 0 && (top == null || counts.get(outcome) > counts.get(top))) {
+                top = outcome;
+            }
+        }
+        final CalendarImportOutcomeEnum topFailure = top;
+
+        List<CalendarImportOutcomeDTO> outcomes = Arrays.stream(CalendarImportOutcomeEnum.values())
+                .map(outcome -> new CalendarImportOutcomeDTO(outcome.name(), counts.get(outcome),
+                        percent(counts.get(outcome), attempts), outcome.isFailure(), outcome == topFailure))
+                .toList();
+
+        long reportedByApp = counts.get(CalendarImportOutcomeEnum.APP_NETWORK)
+                + counts.get(CalendarImportOutcomeEnum.APP_TIMEOUT);
+
+        log.info("Termina proceso de consultar los fallos de importación de Google Calendar desde {}", start);
+        return new CalendarImportFailureStatsDTO(attempts, failures, percent(failures, attempts),
+                topFailure != null ? topFailure.name() : null,
+                topFailure != null ? percent(counts.get(topFailure), failures) : 0.0,
+                reportedByApp, outcomes);
+    }
+
+    // Part over total, from 0 to 100 (0 when the total is 0)
+    private static double percent(long part, long total) {
+        return total == 0 ? 0.0 : (double) part / total * 100;
+    }
+
+    // Outcome saved in the table, or null if the name is not known (it is skipped)
+    private static CalendarImportOutcomeEnum parseOutcome(String name) {
+        try {
+            return name != null ? CalendarImportOutcomeEnum.valueOf(name) : null;
+        } catch (IllegalArgumentException e) {
+            log.warn("Resultado de importación desconocido en la tabla: {}", name);
+            return null;
+        }
+    }
+
+    // ================== END BQ 18 INDIVIDUAL TYPE 1 ==================
 
     // Keeps the detail inside the column (null stays null)
     static String shorten(String detail) {

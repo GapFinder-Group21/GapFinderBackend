@@ -1,6 +1,8 @@
 package com.backend.gapfinder.model.facades;
 
 import com.backend.gapfinder.view.dto.AppOpenDelayStatsDTO;
+import com.backend.gapfinder.view.dto.CalendarImportFailureStatsDTO;
+import com.backend.gapfinder.model.services.CalendarImportAttemptService;
 import com.backend.gapfinder.view.dto.ChatDeliveryTimeStatsDTO;
 import com.backend.gapfinder.model.services.ChatDeliveryReportService;
 import com.backend.gapfinder.view.dto.EmptyTablesByPhotoDTO;
@@ -36,11 +38,14 @@ public class AnalyticsFacade {
 
     private final AnalyticsService analyticsService;
     private final ChatDeliveryReportService chatDeliveryReportService;
+    private final CalendarImportAttemptService calendarImportAttemptService;
 
     // Dependency injection constructor
-    public AnalyticsFacade(AnalyticsService analyticsService, ChatDeliveryReportService chatDeliveryReportService) {
+    public AnalyticsFacade(AnalyticsService analyticsService, ChatDeliveryReportService chatDeliveryReportService,
+                           CalendarImportAttemptService calendarImportAttemptService) {
         this.analyticsService = analyticsService;
         this.chatDeliveryReportService = chatDeliveryReportService;
+        this.calendarImportAttemptService = calendarImportAttemptService;
     }
 
     // Collects the answers of all the business questions in a single response
@@ -77,6 +82,8 @@ public class AnalyticsFacade {
         dashboard.setRatingByScoreRange(getRatingByScoreRangeOrEmpty(start));
         // BQ 17 uses the period (when Send was tapped), so it receives the start date
         dashboard.setChatDeliveryTime(getChatDeliveryTimeOrNull(start));
+        // BQ 18 uses the period (when the import happened), so it receives the start date
+        dashboard.setCalendarImportFailures(getCalendarImportFailuresOrNull(start));
         log.info("Termina proceso de consultar el dashboard de analíticas desde {}", start);
         return dashboard;
     }
@@ -240,6 +247,16 @@ public class AnalyticsFacade {
             return chatDeliveryReportService.getDeliveryTime(since);
         } catch (NotFoundException e) {
             log.info("Dashboard: no hay reportes de entrega de mensajes desde {}", since);
+            return null;
+        }
+    }
+
+    // BQ 18: returns null instead of failing when there are no Google Calendar imports since the given date
+    private CalendarImportFailureStatsDTO getCalendarImportFailuresOrNull(LocalDateTime since) {
+        try {
+            return calendarImportAttemptService.getImportFailures(since);
+        } catch (NotFoundException e) {
+            log.info("Dashboard: no hay importaciones de Google Calendar desde {}", since);
             return null;
         }
     }

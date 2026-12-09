@@ -1,6 +1,7 @@
 package com.backend.gapfinder.view.dto.responses;
 
 import com.backend.gapfinder.view.dto.AppOpenDelayStatsDTO;
+import com.backend.gapfinder.view.dto.CalendarImportFailureStatsDTO;
 import com.backend.gapfinder.view.dto.ChatDeliveryTimeStatsDTO;
 import com.backend.gapfinder.view.dto.EmptyTablesByPhotoDTO;
 import com.backend.gapfinder.view.dto.InterestDemandGapBasicDTO;
@@ -98,4 +99,8 @@ public class AnalyticsDashboardResponseDTO {
     // saves them, at once and through the
     // offline queue; filtered by the period (null if there are no reports)
     private ChatDeliveryTimeStatsDTO chatDeliveryTime;
+
+    // BQ 18: how often the Google Calendar import fails and its most common failure, counting the imports the
+    // server saw and the ones that failed on the phone; filtered by the period (null if there are no imports)
+    private CalendarImportFailureStatsDTO calendarImportFailures;
 }

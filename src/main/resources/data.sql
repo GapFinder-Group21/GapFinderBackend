@@ -14340,3 +14340,35 @@ FROM (
       AND (hashtext('tries-' || u.id) & 2147483647) % 4 >= n
 ) a
 WHERE NOT EXISTS (SELECT 1 FROM calendar_import_attempts);
+
+-- ---------- gap reminders for the BQ 19 (Which reminder time gets more gap reminders opened?)
+-- Runs only while gap_reminders is empty, so it does not duplicate rows on every startup.
+-- About 30 % of the finished gaps of the last 30 days of the seed students got a reminder. The timing follows how
+-- the app picks it (USER when the student has enough openings, GLOBAL or DEFAULT before that, START if the student
+-- chose it), and the personal time is opened more often, so the four bars of the card are different
+INSERT INTO gap_reminders (user_id, client_id, gap_start, offset_minutes, timing, shown_at, opened_at, created_at)
+SELECT r.user_id, 'seed-reminder-' || r.gap_id, r.start_time, r.offset_minutes, r.timing,
+    r.start_time + make_interval(mins => r.offset_minutes),
+    CASE WHEN (r.h / 7) % 100 < r.open_pct
+         THEN r.start_time + make_interval(mins => r.offset_minutes, secs => 30 + (r.h / 11) % 570) END,
+    r.start_time + make_interval(mins => r.offset_minutes)
+FROM (
+    SELECT g.id AS gap_id, g.user_id, g.start_time, g.end_time, t.h, t.timing, t.open_pct,
+        CASE t.timing WHEN 'USER' THEN 3 + t.h % 18 WHEN 'GLOBAL' THEN 9 WHEN 'DEFAULT' THEN 5 ELSE 0 END AS offset_minutes
+    FROM gaps g
+    JOIN users u ON u.id = g.user_id
+    CROSS JOIN LATERAL (
+        SELECT x.h,
+            CASE WHEN x.h % 100 < 45 THEN 'USER' WHEN x.h % 100 < 65 THEN 'GLOBAL'
+                 WHEN x.h % 100 < 85 THEN 'DEFAULT' ELSE 'START' END AS timing,
+            CASE WHEN x.h % 100 < 45 THEN 58 WHEN x.h % 100 < 65 THEN 41
+                 WHEN x.h % 100 < 85 THEN 33 ELSE 47 END AS open_pct
+        FROM (SELECT hashtext('reminder-' || g.id) & 2147483647 AS h) x
+    ) t
+    WHERE u.password_hash = '$2a$10$SkID9TwSPunoci1Ru0/Dj.oXIEnTVH7JsXv4Y9W1HslZogKZgVgP.'
+      AND g.end_time <= LOCALTIMESTAMP
+      AND g.start_time >= LOCALTIMESTAMP - INTERVAL '30 days'
+      AND (t.h / 3) % 100 < 30
+) r
+WHERE r.start_time + make_interval(mins => r.offset_minutes + 10) <= r.end_time
+  AND NOT EXISTS (SELECT 1 FROM gap_reminders);

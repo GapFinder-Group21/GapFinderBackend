@@ -2,6 +2,8 @@ package com.backend.gapfinder.model.facades;
 
 import com.backend.gapfinder.view.dto.AppOpenDelayStatsDTO;
 import com.backend.gapfinder.view.dto.CalendarImportFailureStatsDTO;
+import com.backend.gapfinder.view.dto.GapReminderOpenRateDTO;
+import com.backend.gapfinder.model.services.GapReminderService;
 import com.backend.gapfinder.model.services.CalendarImportAttemptService;
 import com.backend.gapfinder.view.dto.ChatDeliveryTimeStatsDTO;
 import com.backend.gapfinder.model.services.ChatDeliveryReportService;
@@ -39,13 +41,16 @@ public class AnalyticsFacade {
     private final AnalyticsService analyticsService;
     private final ChatDeliveryReportService chatDeliveryReportService;
     private final CalendarImportAttemptService calendarImportAttemptService;
+    private final GapReminderService gapReminderService;
 
     // Dependency injection constructor
     public AnalyticsFacade(AnalyticsService analyticsService, ChatDeliveryReportService chatDeliveryReportService,
-                           CalendarImportAttemptService calendarImportAttemptService) {
+                           CalendarImportAttemptService calendarImportAttemptService,
+                           GapReminderService gapReminderService) {
         this.analyticsService = analyticsService;
         this.chatDeliveryReportService = chatDeliveryReportService;
         this.calendarImportAttemptService = calendarImportAttemptService;
+        this.gapReminderService = gapReminderService;
     }
 
     // Collects the answers of all the business questions in a single response
@@ -84,6 +89,8 @@ public class AnalyticsFacade {
         dashboard.setChatDeliveryTime(getChatDeliveryTimeOrNull(start));
         // BQ 18 uses the period (when the import happened), so it receives the start date
         dashboard.setCalendarImportFailures(getCalendarImportFailuresOrNull(start));
+        // BQ 19 uses the period (when the reminder was shown), so it receives the start date
+        dashboard.setGapReminderOpenRate(getGapReminderOpenRateOrNull(start));
         log.info("Termina proceso de consultar el dashboard de analíticas desde {}", start);
         return dashboard;
     }
@@ -257,6 +264,16 @@ public class AnalyticsFacade {
             return calendarImportAttemptService.getImportFailures(since);
         } catch (NotFoundException e) {
             log.info("Dashboard: no hay importaciones de Google Calendar desde {}", since);
+            return null;
+        }
+    }
+
+    // BQ 19: returns null instead of failing when no gap reminder was shown since the given date
+    private GapReminderOpenRateDTO getGapReminderOpenRateOrNull(LocalDateTime since) {
+        try {
+            return gapReminderService.getOpenRateByTiming(since);
+        } catch (NotFoundException e) {
+            log.info("Dashboard: no hay recordatorios de gap mostrados desde {}", since);
             return null;
         }
     }

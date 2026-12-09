@@ -2,6 +2,7 @@ package com.backend.gapfinder.view.dto.responses;
 
 import com.backend.gapfinder.view.dto.AppOpenDelayStatsDTO;
 import com.backend.gapfinder.view.dto.CalendarImportFailureStatsDTO;
+import com.backend.gapfinder.view.dto.GapReminderOpenRateDTO;
 import com.backend.gapfinder.view.dto.ChatDeliveryTimeStatsDTO;
 import com.backend.gapfinder.view.dto.EmptyTablesByPhotoDTO;
 import com.backend.gapfinder.view.dto.InterestDemandGapBasicDTO;
@@ -103,4 +104,8 @@ public class AnalyticsDashboardResponseDTO {
     // BQ 18: how often the Google Calendar import fails and its most common failure, counting the imports the
     // server saw and the ones that failed on the phone; filtered by the period (null if there are no imports)
     private CalendarImportFailureStatsDTO calendarImportFailures;
+
+    // BQ 19: open rate of the gap reminders per timing (USER, GLOBAL, DEFAULT, START), the best one marked;
+    // filtered by the period (null if no reminder was shown)
+    private GapReminderOpenRateDTO gapReminderOpenRate;
 }

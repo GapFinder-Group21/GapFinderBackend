@@ -267,6 +267,11 @@
         <p class="question">Do matches with a higher compatibility score receive better ratings?</p>
         <div id="bq16"></div>
       </div>
+      <div class="card wide">
+        <div class="bq-tag">BQ 19</div>
+        <p class="question">Which reminder time gets more gap reminders opened: the student's own habit, the average of all the students, the fixed default or the start of the gap?</p>
+        <div id="bq19"></div>
+      </div>
     </div>
   </section>
 
@@ -332,6 +337,11 @@
     SUCCESS: 'Imported', NOT_CONNECTED: 'Google not connected', AUTH_EXPIRED: 'Google token expired',
     GOOGLE_UNREACHABLE: 'Server could not reach Google', GOOGLE_ERROR: 'Other Google error',
     APP_NETWORK: 'Phone without connection', APP_TIMEOUT: 'Phone timed out'
+  };
+
+  // Labels of the BQ 19 reminder timings (the backend sends them in a fixed order)
+  const REMINDER_TIMING_LABELS = {
+    USER: "Student's own habit", GLOBAL: 'Average of all students', DEFAULT: 'Fixed default', START: 'When the gap starts'
   };
 
   // Students shown in the BQ 1 table when no Top N is applied
@@ -1529,6 +1539,68 @@
     box.insertAdjacentHTML('beforeend', '<p class="note">The server records every import it receives; the app adds the ones that never reached the server (no connection or timeout), so each import counts once.</p>');
   }
 
+  // BQ 19: headline (the timing with the highest open rate) and horizontal bars with the open rate of every timing
+  function renderBq19(data) {
+    const box = document.getElementById('bq19');
+    if (!data) {
+      clearChart('bq19');
+      return showEmpty(box);
+    }
+
+    const rows = data.timings;
+    const label = timing => REMINDER_TIMING_LABELS[timing] || timing;
+    const best = rows.find(r => r.best);
+    const points = data.userVsDefaultPoints;
+    const comparison = points === null || points === undefined
+      ? 'Not enough reminders yet to compare the personal time with the fixed default'
+      : `The personal time is opened ${Math.abs(points).toFixed(1)} points ${points >= 0 ? 'more' : 'less'} than the fixed default`;
+
+    box.innerHTML = `
+      <div class="hero">${best ? esc(label(best.timing)) : 'No timing to highlight'}</div>
+      <div class="hero-sub">${best
+        ? `${pct(best.openRatePercent)} of its reminders opened (${best.opened} of ${best.shown})`
+        : 'No timing has 5 reminders yet'} · ${pct(data.openRatePercent)} opened overall</div>
+      <div class="hero-sub">${comparison}</div>
+      <div id="bq19Chart"></div>`;
+
+    drawChart('bq19', newCanvas(document.getElementById('bq19Chart'), barsHeight(rows.length)), {
+      type: 'bar',
+      data: {
+        labels: rows.map(r => `${label(r.timing)} (n = ${r.shown})`),
+        datasets: [{
+          data: rows.map(r => r.openRatePercent),
+          backgroundColor: rows.map(r => r.best ? ACCENT : GRAY),
+          borderRadius: 4,
+          maxBarThickness: 28,
+          showValues: true,
+          formatValue: v => pct(v)
+        }]
+      },
+      options: {
+        indexAxis: 'y',
+        maintainAspectRatio: false,
+        layout: { padding: { right: 60 } },
+        scales: {
+          x: { min: 0, max: 100, ticks: { callback: v => `${v}%` }, grid: { color: '#eef0f3' } },
+          y: { grid: { display: false } }
+        },
+        plugins: {
+          tooltip: {
+            callbacks: {
+              label: ctx => {
+                const r = rows[ctx.dataIndex];
+                const median = r.medianMinutesToOpen === null || r.medianMinutesToOpen === undefined
+                  ? 'none opened' : `opened after ${Number(r.medianMinutesToOpen).toFixed(1)} min (median)`;
+                return [`Opened: ${r.opened} of ${r.shown}`, median];
+              }
+            }
+          }
+        }
+      }
+    });
+    box.insertAdjacentHTML('beforeend', '<p class="note">Highlighted: the timing with the highest open rate among the ones with at least 5 reminders. Decision: if the personal time is not opened more than the fixed default, the app stops learning the habit of each student.</p>');
+  }
+
   // Calls the backend once and redraws every card
   async function loadDashboard() {
     const myRequest = ++requestNumber;
@@ -1557,6 +1629,7 @@
       renderBq16(data.ratingByScoreRange);
       renderBq17(data.chatDeliveryTime);
       renderBq18(data.calendarImportFailures);
+      renderBq19(data.gapReminderOpenRate);
 
       errorBox.hidden = true;
       lastUpdate.textContent = `Last update: ${new Date().toLocaleTimeString()}`;

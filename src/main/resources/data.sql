@@ -14372,3 +14372,21 @@ FROM (
 ) r
 WHERE r.start_time + make_interval(mins => r.offset_minutes + 10) <= r.end_time
   AND NOT EXISTS (SELECT 1 FROM gap_reminders);
+
+-- ---------- visibility of the demo students for the BQ 20 (Which visibility option leads to the most accepted connections?)
+-- Runs only while the tables are empty, so it does not duplicate rows on every startup.
+-- About 20 % of the seed students show their gaps only to their career (plus friends) and 12 % only to their
+-- friends; the rest keep EVERYONE (no row). The demo account laura.gomez keeps EVERYONE so the match demo still
+-- finds her. The change is dated a year back, so it applies to every seeded match request
+INSERT INTO visibility_settings (user_id, visibility, updated_at)
+SELECT u.id, CASE WHEN h.r < 20 THEN 'CAREER' ELSE 'FRIENDS' END, LOCALTIMESTAMP - INTERVAL '365 days'
+FROM users u
+CROSS JOIN LATERAL (SELECT (hashtext('visibility-' || u.id) & 2147483647) % 100 AS r) h
+WHERE u.password_hash = '$2a$10$SkID9TwSPunoci1Ru0/Dj.oXIEnTVH7JsXv4Y9W1HslZogKZgVgP.'
+  AND u.email <> 'laura.gomez@uniandes.edu.co'
+  AND h.r < 32
+  AND NOT EXISTS (SELECT 1 FROM visibility_settings);
+INSERT INTO visibility_changes (user_id, visibility, changed_at)
+SELECT vs.user_id, vs.visibility, vs.updated_at
+FROM visibility_settings vs
+WHERE NOT EXISTS (SELECT 1 FROM visibility_changes);

@@ -272,6 +272,11 @@
         <p class="question">Which reminder time gets more gap reminders opened: the student's own habit, the average of all the students, the fixed default or the start of the gap?</p>
         <div id="bq19"></div>
       </div>
+      <div class="card wide">
+        <div class="bq-tag">BQ 20</div>
+        <p class="question">Which visibility option leads to the most accepted connections?</p>
+        <div id="bq20"></div>
+      </div>
     </div>
   </section>
 
@@ -343,6 +348,9 @@
   const REMINDER_TIMING_LABELS = {
     USER: "Student's own habit", GLOBAL: 'Average of all students', DEFAULT: 'Fixed default', START: 'When the gap starts'
   };
+
+  // Labels of the BQ 20 visibility options (the backend sends them in a fixed order)
+  const VISIBILITY_LABELS = { EVERYONE: 'Everyone', CAREER: 'My career + friends', FRIENDS: 'Only friends' };
 
   // Students shown in the BQ 1 table when no Top N is applied
   const BQ1_DEFAULT_ROWS = 5;
@@ -1601,6 +1609,68 @@
     box.insertAdjacentHTML('beforeend', '<p class="note">Highlighted: the timing with the highest open rate among the ones with at least 5 reminders. Decision: if the personal time is not opened more than the fixed default, the app stops learning the habit of each student.</p>');
   }
 
+  // BQ 20: headline (the option with the highest acceptance) and two columns per option: the share of students that
+  // use it and the share of its answered match requests that were accepted
+  function renderBq20(data) {
+    const box = document.getElementById('bq20');
+    if (!data) {
+      clearChart('bq20');
+      return showEmpty(box);
+    }
+
+    const rows = data.options;
+    const label = option => VISIBILITY_LABELS[option] || option;
+    const best = rows.find(r => r.best);
+
+    box.innerHTML = `
+      <div class="hero">${best ? esc(label(best.visibility)) : 'No option to highlight'}</div>
+      <div class="hero-sub">${best
+        ? `${pct(best.acceptanceRatePercent)} of its answered match requests accepted (${best.accepted} of ${best.answered})`
+        : 'No option has 5 answered match requests yet'} · ${pct(data.acceptanceRatePercent)} accepted overall</div>
+      <div id="bq20Chart"></div>`;
+
+    drawChart('bq20', newCanvas(document.getElementById('bq20Chart'), 220), {
+      type: 'bar',
+      data: {
+        labels: rows.map(r => `${label(r.visibility)} (n = ${r.answered})`),
+        datasets: [{
+          label: 'Requests accepted',
+          data: rows.map(r => r.acceptanceRatePercent),
+          backgroundColor: rows.map(r => r.best ? ACCENT : ACCENT_MID),
+          borderRadius: 4,
+          maxBarThickness: 40
+        }, {
+          label: 'Students with this option',
+          data: rows.map(r => r.studentsPercent),
+          backgroundColor: GRAY,
+          borderRadius: 4,
+          maxBarThickness: 40
+        }]
+      },
+      options: {
+        maintainAspectRatio: false,
+        scales: {
+          y: { min: 0, max: 100, ticks: { callback: v => `${v}%` }, grid: { color: '#eef0f3' } },
+          x: { grid: { display: false } }
+        },
+        plugins: {
+          legend: { display: true, position: 'top', align: 'start', labels: { boxWidth: 12, boxHeight: 12 } },
+          tooltip: {
+            callbacks: {
+              label: ctx => {
+                const r = rows[ctx.dataIndex];
+                return ctx.datasetIndex === 0
+                  ? `Accepted: ${r.accepted} of ${r.answered} (${pct(r.acceptanceRatePercent)})`
+                  : `Students: ${r.students} (${pct(r.studentsPercent)})`;
+              }
+            }
+          }
+        }
+      }
+    });
+    box.insertAdjacentHTML('beforeend', '<p class="note">The option is the one the student had when the request arrived. Highlighted: the highest acceptance among the options with at least 5 answered requests. Decision: an option with fewer accepted connections that few students use is reworked or removed.</p>');
+  }
+
   // Calls the backend once and redraws every card
   async function loadDashboard() {
     const myRequest = ++requestNumber;
@@ -1630,6 +1700,7 @@
       renderBq17(data.chatDeliveryTime);
       renderBq18(data.calendarImportFailures);
       renderBq19(data.gapReminderOpenRate);
+      renderBq20(data.connectionsByVisibility);
 
       errorBox.hidden = true;
       lastUpdate.textContent = `Last update: ${new Date().toLocaleTimeString()}`;

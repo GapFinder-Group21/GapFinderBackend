@@ -3,6 +3,7 @@ package com.backend.gapfinder.view.dto.responses;
 import com.backend.gapfinder.view.dto.AppOpenDelayStatsDTO;
 import com.backend.gapfinder.view.dto.CalendarImportFailureStatsDTO;
 import com.backend.gapfinder.view.dto.GapReminderOpenRateDTO;
+import com.backend.gapfinder.view.dto.VisibilityConnectionsDTO;
 import com.backend.gapfinder.view.dto.ChatDeliveryTimeStatsDTO;
 import com.backend.gapfinder.view.dto.EmptyTablesByPhotoDTO;
 import com.backend.gapfinder.view.dto.InterestDemandGapBasicDTO;
@@ -108,4 +109,8 @@ public class AnalyticsDashboardResponseDTO {
     // BQ 19: open rate of the gap reminders per timing (USER, GLOBAL, DEFAULT, START), the best one marked;
     // filtered by the period (null if no reminder was shown)
     private GapReminderOpenRateDTO gapReminderOpenRate;
+
+    // BQ 20: students and acceptance rate of the answered match requests per visibility option (EVERYONE, CAREER,
+    // FRIENDS) of the student who received them, the best one marked; filtered by the period (null if none answered)
+    private VisibilityConnectionsDTO connectionsByVisibility;
 }

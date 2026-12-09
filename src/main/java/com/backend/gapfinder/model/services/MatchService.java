@@ -29,7 +29,9 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 @Slf4j
 @Service
@@ -185,7 +187,12 @@ public class MatchService {
         List<GapModel> candidates = gapRepository.findOverlappingGapsExcludingUser(
                 targetGap.getUser().getId(), targetGap.getStartTime(), targetGap.getEndTime(), now);
 
+        // Visibility (Sprint 4, Nicolás Godoy): the owners who chose FRIENDS or CAREER and do not include the
+        // student who is searching are left out. One query for all the owners, not one per candidate
+        Set<Long> hidden = hiddenOwners(targetGap.getUser().getId(), candidates);
+
         List<MatchCandidateResponseDTO> result = candidates.stream()
+                .filter(candidateGap -> !hidden.contains(candidateGap.getUser().getId()))
                 .map(candidateGap -> {
                     double score = overlapStrategy.calculateScore(targetGap, candidateGap);
 
@@ -212,6 +219,15 @@ public class MatchService {
         log.info("Termina proceso de búsqueda de candidatos para el gap con id = {}, encontrados = {}",
                 gapId, result.size());
         return result;
+    }
+
+    // Owners of the candidate gaps that are hidden from the viewer (empty if there are no candidates)
+    private Set<Long> hiddenOwners(Long viewerId, List<GapModel> candidates) {
+        if (candidates.isEmpty()) {
+            return Set.of();
+        }
+        List<Long> owners = candidates.stream().map(gap -> gap.getUser().getId()).distinct().toList();
+        return new HashSet<>(gapRepository.findOwnersHiddenFrom(viewerId, owners));
     }
 
     // Send a match request between two gaps, using a score already calculated (e.g. from findCandidates)
@@ -243,6 +259,11 @@ public class MatchService {
         // The owner of the acceptor gap is studying: they are hidden from the matches → 422
         if (gapRepository.isGapInStudyPeriod(acceptorGapId, LocalDateTime.now())) {
             throw new IllegalStateException("Esta persona está en modo estudio y no recibe solicitudes ahora");
+        }
+
+        // Visibility (Sprint 4): the owner of the acceptor gap does not let this student find them → 422
+        if (gapRepository.isGapHiddenFromUser(acceptorGapId, proposerGap.getUser().getId())) {
+            throw new IllegalStateException("Esta persona solo recibe solicitudes de sus amigos o de su carrera");
         }
 
         // Only one live request between the same two gaps

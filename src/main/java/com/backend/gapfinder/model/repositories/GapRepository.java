@@ -43,6 +43,44 @@ public interface GapRepository extends JpaRepository<GapModel, Long> {
             @Param("now") LocalDateTime now
     );
 
+    // Visibility (Sprint 4, Nicolás Godoy): of the given owners, the ones that are hidden from the viewer.
+    // An owner is hidden when they chose FRIENDS or CAREER, they are not friends with the viewer and, for CAREER,
+    // their career is not the viewer's. Owners without a setting are EVERYONE, so they are never returned
+    @Query(value = """
+        SELECT vs.user_id
+        FROM visibility_settings vs
+        JOIN users owner ON owner.id = vs.user_id
+        JOIN users viewer ON viewer.id = :viewerId
+        WHERE vs.user_id IN (:ownerIds)
+          AND vs.visibility <> 'EVERYONE'
+          AND (vs.visibility = 'FRIENDS' OR owner.career <> viewer.career)
+          AND NOT EXISTS (
+              SELECT 1 FROM friendships f
+              WHERE f.status = 'ACCEPTED'
+                AND ((f.requester_id = :viewerId AND f.receiver_id = vs.user_id)
+                  OR (f.requester_id = vs.user_id AND f.receiver_id = :viewerId)))
+        """, nativeQuery = true)
+    List<Long> findOwnersHiddenFrom(@Param("viewerId") Long viewerId, @Param("ownerIds") List<Long> ownerIds);
+
+    // Visibility (Sprint 4): whether the owner of the gap is hidden from the viewer (same rule as above)
+    @Query(value = """
+        SELECT EXISTS (
+            SELECT 1
+            FROM gaps g
+            JOIN visibility_settings vs ON vs.user_id = g.user_id
+            JOIN users owner ON owner.id = g.user_id
+            JOIN users viewer ON viewer.id = :viewerId
+            WHERE g.id = :gapId
+              AND vs.visibility <> 'EVERYONE'
+              AND (vs.visibility = 'FRIENDS' OR owner.career <> viewer.career)
+              AND NOT EXISTS (
+                  SELECT 1 FROM friendships f
+                  WHERE f.status = 'ACCEPTED'
+                    AND ((f.requester_id = :viewerId AND f.receiver_id = g.user_id)
+                      OR (f.requester_id = g.user_id AND f.receiver_id = :viewerId))))
+        """, nativeQuery = true)
+    boolean isGapHiddenFromUser(@Param("gapId") Long gapId, @Param("viewerId") Long viewerId);
+
     // Check if a user has a gap that overlaps the given range, leaving out one gap
     // (the one being edited; 0 when creating a new gap)
     @Query("SELECT CASE WHEN COUNT(g) > 0 THEN true ELSE false END FROM GapModel g " +

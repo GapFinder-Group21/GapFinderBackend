@@ -17,6 +17,7 @@ import com.backend.gapfinder.view.dto.SharedInterestGroupStatsBasicDTO;
 import com.backend.gapfinder.view.dto.StudyModeByGapDurationDTO;
 import com.backend.gapfinder.view.dto.UnmatchedFreeTimeStatsBasicDTO;
 import com.backend.gapfinder.view.dto.UnusedActivityStatsDTO;
+import com.backend.gapfinder.view.dto.WalkPaceStatsDTO;
 
 import lombok.Data;
 
@@ -113,4 +114,8 @@ public class AnalyticsDashboardResponseDTO {
     // BQ 20: students and acceptance rate of the answered match requests per visibility option (EVERYONE, CAREER,
     // FRIENDS) of the student who received them, the best one marked; filtered by the period (null if none answered)
     private VisibilityConnectionsDTO connectionsByVisibility;
+
+    // BQ 21: how fast the students really walk to their tables and how much the pace the app learned improves the
+    // walking time of the compass; filtered by the period (null if there are no walks)
+    private WalkPaceStatsDTO walkPace;
 }

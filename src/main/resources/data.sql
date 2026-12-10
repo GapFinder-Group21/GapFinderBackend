@@ -14305,6 +14305,36 @@ FROM (
 ) o
 WHERE NOT EXISTS (SELECT 1 FROM app_sessions);
 
+-- ---------- Walks to a table for the BQ 21 (How fast do students really walk to their tables, and how much closer to the
+-- real time is the walking time when the app uses the pace it learned from each student?)
+-- Runs only while walk_paces is empty, so it does not duplicate rows on every startup.
+-- Each seed student has a walking pace of their own (0.9 to 1.7 m/s) and walked 1 to 4 times in the last 30 days.
+-- The first walk used the fixed 1.2 m/s; every later walk used the pace learned so far, which gets closer to the
+-- real pace of the student (the same rule of the app: the new walk weighs 50 percent the first time, then 33 and 30)
+INSERT INTO walk_paces (user_id, client_id, pace_mps, meters, seconds, used_pace_mps, occurred_at, created_at)
+SELECT w.user_id, 'seed-walk-' || w.user_id || '-' || w.n, w.meters / w.seconds, w.meters, w.seconds,
+    CASE w.n
+        WHEN 1 THEN 1.2
+        WHEN 2 THEN 1.2 + (w.base - 1.2) * 0.5
+        WHEN 3 THEN 1.2 + (w.base - 1.2) * 0.75
+        ELSE 1.2 + (w.base - 1.2) * 0.85
+    END,
+    w.occurred_at, w.occurred_at
+FROM (
+    SELECT u.id AS user_id, n,
+        0.9 + ((hashtext('pace-' || u.id) & 2147483647) % 80) / 100.0 AS base,
+        150 + (hashtext('meters-' || u.id || '-' || n) & 2147483647) % 750 AS meters,
+        round((150 + (hashtext('meters-' || u.id || '-' || n) & 2147483647) % 750)
+            / ((0.9 + ((hashtext('pace-' || u.id) & 2147483647) % 80) / 100.0)
+                * (0.92 + ((hashtext('noise-' || u.id || '-' || n) & 2147483647) % 17) / 100.0))) AS seconds,
+        LOCALTIMESTAMP - make_interval(mins => (((5 - n) * 8000) + (hashtext('walk-' || u.id || '-' || n) & 2147483647) % 2500)::int) AS occurred_at
+    FROM users u
+    CROSS JOIN generate_series(1, 4) AS n
+    WHERE u.password_hash = '$2a$10$SkID9TwSPunoci1Ru0/Dj.oXIEnTVH7JsXv4Y9W1HslZogKZgVgP.'
+      AND (hashtext('walks-' || u.id) & 2147483647) % 4 + 1 >= n
+) w
+WHERE NOT EXISTS (SELECT 1 FROM walk_paces);
+
 -- ---------- Google Calendar imports for the BQ 18 (Which kind of failure makes the Google Calendar import fail most often?)
 -- Runs only while calendar_import_attempts is empty, so it does not duplicate rows on every startup.
 -- Each seed student tried the import 0 to 3 times in the last 30 days. Most imports worked; the failures follow

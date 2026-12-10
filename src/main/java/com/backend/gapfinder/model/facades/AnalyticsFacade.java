@@ -7,6 +7,8 @@ import com.backend.gapfinder.view.dto.VisibilityConnectionsDTO;
 import com.backend.gapfinder.model.services.VisibilityService;
 import com.backend.gapfinder.model.services.GapReminderService;
 import com.backend.gapfinder.model.services.CalendarImportAttemptService;
+import com.backend.gapfinder.model.services.WalkPaceService;
+import com.backend.gapfinder.view.dto.WalkPaceStatsDTO;
 import com.backend.gapfinder.view.dto.ChatDeliveryTimeStatsDTO;
 import com.backend.gapfinder.model.services.ChatDeliveryReportService;
 import com.backend.gapfinder.view.dto.EmptyTablesByPhotoDTO;
@@ -45,16 +47,19 @@ public class AnalyticsFacade {
     private final CalendarImportAttemptService calendarImportAttemptService;
     private final GapReminderService gapReminderService;
     private final VisibilityService visibilityService;
+    private final WalkPaceService walkPaceService;
 
     // Dependency injection constructor
     public AnalyticsFacade(AnalyticsService analyticsService, ChatDeliveryReportService chatDeliveryReportService,
                            CalendarImportAttemptService calendarImportAttemptService,
-                           GapReminderService gapReminderService, VisibilityService visibilityService) {
+                           GapReminderService gapReminderService, VisibilityService visibilityService,
+                           WalkPaceService walkPaceService) {
         this.analyticsService = analyticsService;
         this.chatDeliveryReportService = chatDeliveryReportService;
         this.calendarImportAttemptService = calendarImportAttemptService;
         this.gapReminderService = gapReminderService;
         this.visibilityService = visibilityService;
+        this.walkPaceService = walkPaceService;
     }
 
     // Collects the answers of all the business questions in a single response
@@ -97,6 +102,8 @@ public class AnalyticsFacade {
         dashboard.setGapReminderOpenRate(getGapReminderOpenRateOrNull(start));
         // BQ 20 uses the period (when the match request was made), so it receives the start date
         dashboard.setConnectionsByVisibility(getConnectionsByVisibilityOrNull(start));
+        // BQ 21 uses the period (when the walk ended), so it receives the start date
+        dashboard.setWalkPace(getWalkPaceOrNull(start));
         log.info("Termina proceso de consultar el dashboard de analíticas desde {}", start);
         return dashboard;
     }
@@ -290,6 +297,16 @@ public class AnalyticsFacade {
             return visibilityService.getConnectionsByVisibility(since);
         } catch (NotFoundException e) {
             log.info("Dashboard: no hay solicitudes de match respondidas desde {}", since);
+            return null;
+        }
+    }
+
+    // BQ 21: returns null instead of failing when there are no walks since the given date
+    private WalkPaceStatsDTO getWalkPaceOrNull(LocalDateTime since) {
+        try {
+            return walkPaceService.getWalkPace(since);
+        } catch (NotFoundException e) {
+            log.info("Dashboard: no hay recorridos a pie desde {}", since);
             return null;
         }
     }
